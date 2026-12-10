@@ -52,6 +52,22 @@ public interface StudentGuardianRepository
             Long guardianId
     );
 
+    @Query("""
+            SELECT link FROM StudentGuardian link
+            JOIN FETCH link.student s
+            JOIN FETCH link.guardian g
+            LEFT JOIN FETCH s.schoolGroup sg
+            LEFT JOIN FETCH sg.academicCycle ac
+            WHERE g.school.id = :schoolId AND s.school.id = :schoolId
+              AND g.id IN :guardianIds
+              AND (:cycleId IS NULL OR ac.id = :cycleId)
+              AND (:groupId IS NULL OR sg.id = :groupId)
+            ORDER BY s.lastName, s.firstName, s.id
+            """)
+    List<StudentGuardian> findDirectoryLinks(@Param("schoolId") Long schoolId,
+            @Param("guardianIds") List<Long> guardianIds,
+            @Param("cycleId") Long cycleId, @Param("groupId") Long groupId);
+
     /**
      * Returns every active guardian relation for active students in a school.
      * School communications are durable portal messages; the legacy
