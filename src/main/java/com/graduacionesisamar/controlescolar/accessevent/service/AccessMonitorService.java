@@ -1,6 +1,7 @@
 package com.graduacionesisamar.controlescolar.accessevent.service;
 
 import com.graduacionesisamar.controlescolar.academiccycle.repository.AcademicCycleRepository;
+import com.graduacionesisamar.controlescolar.appuser.repository.AppUserRepository;
 import com.graduacionesisamar.controlescolar.schoolgroup.repository.SchoolGroupRepository;
 import com.graduacionesisamar.controlescolar.accessevent.dto.AccessMonitorFilterOptions;
 import com.graduacionesisamar.controlescolar.accessevent.dto.AccessMonitorEventResponse;
@@ -28,6 +29,9 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.Objects;
 
 /**
  * Read-only history separated from the scan and notification workflow.
@@ -43,6 +47,7 @@ public class AccessMonitorService {
     private final SchoolAccessService schoolAccessService;
     private final AcademicCycleRepository academicCycleRepository;
     private final SchoolGroupRepository schoolGroupRepository;
+    private final AppUserRepository appUserRepository;
 
     @Transactional(readOnly = true)
     public AccessMonitorFilterOptions findFilterOptions(Long schoolId) {
@@ -81,6 +86,25 @@ public class AccessMonitorService {
             Long schoolGroupId,
             AccessEventType eventType
     ) {
+        Page<AccessEvent> records = queryEvents(schoolId, date, page, size, search,
+                academicCycleId, schoolGroupId, eventType);
+
+        return new AccessMonitorPageResponse(
+                date,
+                records.getContent().stream().map(this::toResponse).toList(),
+                records.getNumber(),
+                records.getSize(),
+                records.getTotalElements(),
+                records.getTotalPages(),
+                records.isFirst(),
+                records.isLast()
+        );
+    }
+
+
+    private Page<AccessEvent> queryEvents(Long schoolId, LocalDate date, int page, int size,
+                                          String search, Long academicCycleId, Long schoolGroupId,
+                                          AccessEventType eventType) {
         schoolAccessService.requireAccessToSchool(schoolId);
 
         DayWindow day = windowFor(date);
@@ -135,20 +159,9 @@ public class AccessMonitorService {
         var sort = Sort.by(Sort.Direction.DESC, "occurredAt")
                 .and(Sort.by(Sort.Direction.DESC, "id"));
 
-        Page<AccessEvent> records = accessEventRepository.findAll(
+        return accessEventRepository.findAll(
                 specification,
                 PageRequest.of(page, size, sort)
-        );
-
-        return new AccessMonitorPageResponse(
-                date,
-                records.getContent().stream().map(this::toResponse).toList(),
-                records.getNumber(),
-                records.getSize(),
-                records.getTotalElements(),
-                records.getTotalPages(),
-                records.isFirst(),
-                records.isLast()
         );
     }
 
@@ -156,8 +169,8 @@ public class AccessMonitorService {
     public byte[] exportExcel(Long schoolId, LocalDate date, String search, Long academicCycleId,
                               Long schoolGroupId, AccessEventType eventType) {
         // Same authorized query and stable order as the monitor, within one database snapshot.
-        var first = findPage(schoolId,date,0,100,search,academicCycleId,schoolGroupId,eventType);
-        if (first.totalElements() > 20000) {
+        var first = queryEvents(schoolId,date,0,100,search,academicCycleId,schoolGroupId,eventType);
+        if (first.getTotalElements() > 20000) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.BAD_REQUEST,
                     "Demasiados movimientos para una exportación. Aplica filtros adicionales.");
@@ -166,8 +179,8 @@ public class AccessMonitorService {
              var output = new java.io.ByteArrayOutputStream()) {
             var sheet = workbook.createSheet("Accesos");
             String[] headers = {"Fecha", "Hora", "Alumno", "Matrícula", "Ciclo actual",
-                    "Grado", "Grupo", "Movimiento", "Captura", "Lector / dispositivo"};
-            int[] widths = {14,14,38,25,23,14,14,15,18,28};
+                    "Grado", "Grupo", "Movimiento", "Captura", "Lector / dispositivo", "Registrado por"};
+            int[] widths = {14,14,38,25,23,14,14,15,18,28,38};
             var header = sheet.createRow(0);
             var style = workbook.createCellStyle();
             var font = workbook.createFont();
@@ -181,16 +194,21 @@ public class AccessMonitorService {
             }
             var time = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
             int rowNumber=1;
-            for (int p=0;p<Math.max(1,first.totalPages());p++) {
-                var batch=p==0?first:findPage(schoolId,date,p,100,search,academicCycleId,schoolGroupId,eventType);
-                for (var event:batch.content()) {
+            for (int p=0;p<Math.max(1,first.getTotalPages());p++) {
+                var batch=p==0?first:queryEvents(schoolId,date,p,100,search,academicCycleId,schoolGroupId,eventType);
+                Map<Long, String> recorderNames = recorderNames(batch.getContent());
+                for (var access:batch.getContent()) {
+                    var event=toResponse(access);
+                    String recorder = access.getRecordedBy() == null
+                            ? "Sin identificar"
+                            : recorderNames.getOrDefault(access.getRecordedBy(), "Sin identificar");
                     var local=event.occurredAt().atZoneSameInstant(SCHOOL_TIME_ZONE);
                     String[] values={local.toLocalDate().toString(),time.format(local),event.studentName(),
                             event.enrollmentNumber(),event.academicCycleName(),event.gradeName(),event.groupName(),
                             event.eventType()==AccessEventType.ENTRY?"Entrada":"Salida",
                             switch(event.captureMethod().name()) {
                                 case "QR_USB" -> "Lector USB"; case "QR_CAMERA" -> "Cámara"; default -> "Manual";
-                            },event.deviceName()};
+                            },event.deviceName(),recorder};
                     var row=sheet.createRow(rowNumber++);
                     // Explicit string cells preserve matrícula and prevent formula execution.
                     for(int i=0;i<values.length;i++) row.createCell(i).setCellValue(values[i]==null?"":values[i]);
@@ -204,6 +222,21 @@ public class AccessMonitorService {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR,"No se pudo generar el Excel.");
         }
+    }
+
+    private Map<Long, String> recorderNames(List<AccessEvent> events) {
+        var ids = events.stream().map(AccessEvent::getRecordedBy)
+                .filter(Objects::nonNull).distinct().toList();
+        Map<Long, String> names = new HashMap<>();
+        if (!ids.isEmpty()) {
+            // Only resolve IDs from the authorized events, including archived staff.
+            appUserRepository.findAllById(ids).forEach(user -> {
+                if (user.getFullName() != null && !user.getFullName().isBlank()) {
+                    names.put(user.getId(), user.getFullName());
+                }
+            });
+        }
+        return names;
     }
 
     private static String escapeLike(String search) {
