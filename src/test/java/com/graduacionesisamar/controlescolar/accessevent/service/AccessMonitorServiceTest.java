@@ -1,6 +1,8 @@
 package com.graduacionesisamar.controlescolar.accessevent.service;
 
 import com.graduacionesisamar.controlescolar.accessevent.controller.AccessMonitorController;
+import com.graduacionesisamar.controlescolar.appuser.entity.AppUser;
+import com.graduacionesisamar.controlescolar.appuser.repository.AppUserRepository;
 import com.graduacionesisamar.controlescolar.accessevent.dto.AccessMonitorFilterOptions;
 import com.graduacionesisamar.controlescolar.academiccycle.entity.AcademicCycle;
 import com.graduacionesisamar.controlescolar.academiccycle.repository.AcademicCycleRepository;
@@ -40,6 +42,7 @@ import static org.mockito.Mockito.*;
 class AccessMonitorServiceTest {
 
     @Mock AccessEventRepository accessEventRepository;
+    @Mock AppUserRepository appUserRepository;
     @Mock SchoolAccessService schoolAccessService;
     @Mock AcademicCycleRepository academicCycleRepository;
     @Mock SchoolGroupRepository schoolGroupRepository;
@@ -192,13 +195,32 @@ class AccessMonitorServiceTest {
         event.setCaptureMethod(CaptureMethod.QR_USB);
         event.setOccurredAt(OffsetDateTime.parse("2026-11-06T13:35:00Z"));
         event.setDeviceName("=1+1");
+        event.setRecordedBy(5L);
+        AppUser entryRecorder = new AppUser();
+        entryRecorder.setId(5L);
+        entryRecorder.setFullName("Personal de entrada");
+        AppUser exitRecorder = new AppUser();
+        exitRecorder.setId(6L);
+        exitRecorder.setFullName("Personal de salida");
+        exitRecorder.setActive(false);
+        exitRecorder.setArchivedAt(OffsetDateTime.parse("2026-11-07T00:00:00Z"));
+        AccessEvent exit = new AccessEvent();
+        exit.setId(21L);
+        exit.setStudent(student);
+        exit.setEventType(AccessEventType.EXIT);
+        exit.setCaptureMethod(CaptureMethod.QR_CAMERA);
+        exit.setOccurredAt(OffsetDateTime.parse("2026-11-06T19:35:00Z"));
+        exit.setRecordedBy(6L);
+        exit.setDeviceName("=1+1");
+        when(appUserRepository.findAllById(List.of(5L))).thenReturn(List.of(entryRecorder));
+        when(appUserRepository.findAllById(List.of(6L))).thenReturn(List.of(exitRecorder));
         when(accessEventRepository.findAll(any(Specification.class),any(Pageable.class)))
                 .thenAnswer(call -> {
                     Pageable page=call.getArgument(1);
                     return new PageImpl<>(java.util.Collections.nCopies(
-                            page.getPageNumber()==0?100:1,event),page,101);
+                            page.getPageNumber()==0?100:1,page.getPageNumber()==0?event:exit),page,101);
                 });
-        byte[] bytes=service.exportExcel(44L,LocalDate.of(2026,11,6),"Ana",20L,31L,AccessEventType.ENTRY);
+        byte[] bytes=service.exportExcel(44L,LocalDate.of(2026,11,6),"Ana",20L,31L,null);
         try(var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
             var sheet=workbook.getSheetAt(0);
             assertEquals(102,sheet.getPhysicalNumberOfRows());
@@ -206,8 +228,35 @@ class AccessMonitorServiceTest {
             assertEquals("00018",sheet.getRow(1).getCell(3).getStringCellValue());
             assertEquals(org.apache.poi.ss.usermodel.CellType.STRING,sheet.getRow(1).getCell(9).getCellType());
             assertEquals("=1+1",sheet.getRow(101).getCell(9).getStringCellValue());
+            assertEquals("Registrado por",sheet.getRow(0).getCell(10).getStringCellValue());
+            assertEquals("Personal de entrada",sheet.getRow(1).getCell(10).getStringCellValue());
+            assertEquals("Personal de salida",sheet.getRow(101).getCell(10).getStringCellValue());
+            assertEquals("Salida",sheet.getRow(101).getCell(7).getStringCellValue());
         }
         verify(schoolAccessService,times(2)).requireAccessToSchool(44L);
+        verify(appUserRepository).findAllById(List.of(5L));
+        verify(appUserRepository).findAllById(List.of(6L));
+    }
+
+    @Test
+    void exportKeepsEventsWithUnknownRecorder() throws Exception {
+        Student student = new Student();
+        student.setId(18L);
+        student.setFirstName("Ana");
+        student.setLastName("Pérez");
+        student.setEnrollmentNumber("00018");
+        AccessEvent event = new AccessEvent();
+        event.setStudent(student);
+        event.setEventType(AccessEventType.ENTRY);
+        event.setCaptureMethod(CaptureMethod.QR_USB);
+        event.setOccurredAt(OffsetDateTime.parse("2026-11-06T13:35:00Z"));
+        when(accessEventRepository.findAll(any(Specification.class),any(Pageable.class)))
+                .thenReturn(new PageImpl<>(List.of(event)));
+        byte[] bytes=service.exportExcel(44L,LocalDate.of(2026,11,6),null,null,null,null);
+        try(var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+            assertEquals("Sin identificar",workbook.getSheetAt(0).getRow(1).getCell(10).getStringCellValue());
+        }
+        verifyNoInteractions(appUserRepository);
     }
 
     @Test
@@ -216,7 +265,7 @@ class AccessMonitorServiceTest {
                 .when(schoolAccessService).requireAccessToSchool(999L);
         assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
                 () -> service.exportExcel(999L,LocalDate.of(2026,11,6),null,null,null,null)).getStatusCode());
-        verifyNoInteractions(accessEventRepository);
+        verifyNoInteractions(accessEventRepository, appUserRepository);
     }
 
     @Test
