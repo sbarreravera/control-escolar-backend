@@ -1,6 +1,7 @@
 package com.graduacionesisamar.controlescolar.student.controller;
 
 import com.graduacionesisamar.controlescolar.security.module.SchoolModule;
+import com.graduacionesisamar.controlescolar.security.module.SchoolModuleReadAccess;
 import com.graduacionesisamar.controlescolar.student.dto.CreateStudentRequest;
 import com.graduacionesisamar.controlescolar.student.dto.StudentResponse;
 import com.graduacionesisamar.controlescolar.student.dto.StudentPageResponse;
@@ -49,6 +50,7 @@ public class StudentController {
      * Returns all students belonging to a school.
      */
     @GetMapping
+    @SchoolModuleReadAccess("COMMUNICATIONS")
     public List<StudentResponse> findAllBySchool(
             @RequestParam Long schoolId
     ) {
