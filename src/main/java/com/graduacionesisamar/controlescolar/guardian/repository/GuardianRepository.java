@@ -40,6 +40,33 @@ public interface GuardianRepository extends JpaRepository<Guardian, Long> {
             String phone
     );
 
+    @Query("""
+            SELECT g FROM Guardian g
+            WHERE g.school.id = :schoolId
+              AND (:active IS NULL OR g.active = :active)
+              AND (
+                ((:cycleId IS NULL AND :groupId IS NULL) AND
+                  (:search = '' OR LOWER(g.fullName) LIKE CONCAT('%', :search, '%')))
+                OR EXISTS (
+                  SELECT link FROM StudentGuardian link
+                  JOIN link.student s
+                  LEFT JOIN s.schoolGroup sg
+                  LEFT JOIN sg.academicCycle ac
+                  WHERE link.guardian.id = g.id AND s.school.id = :schoolId
+                    AND (:cycleId IS NULL OR ac.id = :cycleId)
+                    AND (:groupId IS NULL OR sg.id = :groupId)
+                    AND (:search = '' OR LOWER(g.fullName) LIKE CONCAT('%', :search, '%')
+                      OR LOWER(s.enrollmentNumber) LIKE CONCAT('%', :search, '%')
+                      OR LOWER(CONCAT(CONCAT(s.firstName, ' '), s.lastName)) LIKE CONCAT('%', :search, '%')
+                      OR LOWER(CONCAT(CONCAT(s.lastName, ' '), s.firstName)) LIKE CONCAT('%', :search, '%'))
+                )
+              )
+            """)
+    org.springframework.data.domain.Page<Guardian> searchDirectory(
+            @Param("schoolId") Long schoolId, @Param("search") String search,
+            @Param("cycleId") Long cycleId, @Param("groupId") Long groupId,
+            @Param("active") Boolean active, org.springframework.data.domain.Pageable pageable);
+
     /**
      * Finds distinct guardians related to active students in one cycle.
      */
