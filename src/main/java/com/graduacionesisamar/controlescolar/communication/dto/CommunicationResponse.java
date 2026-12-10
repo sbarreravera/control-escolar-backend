@@ -8,6 +8,7 @@ public record CommunicationResponse(
         Long id,
         Long schoolId,
         String createdByName,
+        Long createdById,
         CommunicationType type,
         CommunicationCategory category,
         CommunicationPriority priority,
