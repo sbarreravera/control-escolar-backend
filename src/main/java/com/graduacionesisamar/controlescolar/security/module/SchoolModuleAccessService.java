@@ -17,6 +17,11 @@ public class SchoolModuleAccessService {
 
     @Transactional(readOnly = true)
     public void requireAccess(String moduleKey) {
+        requireAnyAccess(moduleKey);
+    }
+
+    @Transactional(readOnly = true)
+    public void requireAnyAccess(String... moduleKeys) {
         AppUser currentUser = schoolAccessService.getCurrentUser();
 
         if (currentUser.getRole() == AppUserRole.SUPER_ADMIN
@@ -24,11 +29,13 @@ public class SchoolModuleAccessService {
             return;
         }
 
-        String normalizedKey = moduleKey.trim().toUpperCase();
-
-        if (currentUser.getRole() == AppUserRole.OPERATOR
-                && currentUser.getModulePermissions().contains(normalizedKey)) {
-            return;
+        if (currentUser.getRole() == AppUserRole.OPERATOR) {
+            for (String moduleKey : moduleKeys) {
+                String normalizedKey = moduleKey.trim().toUpperCase(java.util.Locale.ROOT);
+                if (currentUser.getModulePermissions().contains(normalizedKey)) {
+                    return;
+                }
+            }
         }
 
         throw new ResponseStatusException(

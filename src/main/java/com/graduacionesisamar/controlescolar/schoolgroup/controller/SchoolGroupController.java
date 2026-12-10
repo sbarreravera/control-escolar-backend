@@ -1,6 +1,7 @@
 package com.graduacionesisamar.controlescolar.schoolgroup.controller;
 
 import com.graduacionesisamar.controlescolar.security.module.SchoolModule;
+import com.graduacionesisamar.controlescolar.security.module.SchoolModuleReadAccess;
 import com.graduacionesisamar.controlescolar.schoolgroup.dto.CreateSchoolGroupRequest;
 import com.graduacionesisamar.controlescolar.schoolgroup.dto.SchoolGroupResponse;
 import com.graduacionesisamar.controlescolar.schoolgroup.dto.UpdateSchoolGroupRequest;
@@ -38,6 +39,7 @@ public class SchoolGroupController {
     }
 
     @GetMapping
+    @SchoolModuleReadAccess("COMMUNICATIONS")
     public List<SchoolGroupResponse> findAllByAcademicCycle(
             @RequestParam Long academicCycleId
     ) {

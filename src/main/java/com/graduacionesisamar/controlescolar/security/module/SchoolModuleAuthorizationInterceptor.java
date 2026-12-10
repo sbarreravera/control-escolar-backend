@@ -41,7 +41,14 @@ public class SchoolModuleAuthorizationInterceptor
             return true;
         }
 
-        accessService.requireAccess(module.key());
+        SchoolModuleReadAccess readAccess = AnnotatedElementUtils.findMergedAnnotation(
+                handlerMethod.getMethod(), SchoolModuleReadAccess.class
+        );
+        if (readAccess != null && "GET".equals(request.getMethod())) {
+            accessService.requireAnyAccess(module.key(), readAccess.value());
+        } else {
+            accessService.requireAccess(module.key());
+        }
         return true;
     }
 }
