@@ -177,6 +177,49 @@ class AccessMonitorServiceTest {
     }
 
     @Test
+    void exportsAllPagesAsRealWorkbookWithTextCells() throws Exception {
+        Student student = new Student();
+        student.setId(18L);
+        student.setFirstName("Ana");
+        student.setLastName("Pérez");
+        student.setEnrollmentNumber("00018");
+        student.setGradeName("1");
+        student.setGroupName("A");
+        AccessEvent event = new AccessEvent();
+        event.setId(20L);
+        event.setStudent(student);
+        event.setEventType(AccessEventType.ENTRY);
+        event.setCaptureMethod(CaptureMethod.QR_USB);
+        event.setOccurredAt(OffsetDateTime.parse("2026-11-06T13:35:00Z"));
+        event.setDeviceName("=1+1");
+        when(accessEventRepository.findAll(any(Specification.class),any(Pageable.class)))
+                .thenAnswer(call -> {
+                    Pageable page=call.getArgument(1);
+                    return new PageImpl<>(java.util.Collections.nCopies(
+                            page.getPageNumber()==0?100:1,event),page,101);
+                });
+        byte[] bytes=service.exportExcel(44L,LocalDate.of(2026,11,6),"Ana",20L,31L,AccessEventType.ENTRY);
+        try(var workbook=new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(bytes))) {
+            var sheet=workbook.getSheetAt(0);
+            assertEquals(102,sheet.getPhysicalNumberOfRows());
+            assertEquals("07:35:00",sheet.getRow(1).getCell(1).getStringCellValue());
+            assertEquals("00018",sheet.getRow(1).getCell(3).getStringCellValue());
+            assertEquals(org.apache.poi.ss.usermodel.CellType.STRING,sheet.getRow(1).getCell(9).getCellType());
+            assertEquals("=1+1",sheet.getRow(101).getCell(9).getStringCellValue());
+        }
+        verify(schoolAccessService,times(2)).requireAccessToSchool(44L);
+    }
+
+    @Test
+    void exportDeniesOtherSchoolBeforeReadingEvents() {
+        doThrow(new ResponseStatusException(HttpStatus.FORBIDDEN))
+                .when(schoolAccessService).requireAccessToSchool(999L);
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(ResponseStatusException.class,
+                () -> service.exportExcel(999L,LocalDate.of(2026,11,6),null,null,null,null)).getStatusCode());
+        verifyNoInteractions(accessEventRepository);
+    }
+
+    @Test
     void controllerRequiresSeparateAccessMonitorModule() {
         SchoolModule access = AccessMonitorController.class.getAnnotation(SchoolModule.class);
         assertNotNull(access);
