@@ -37,6 +37,8 @@ public class SecurityConfiguration {
                                 "/actuator/health",
                                 "/api/v1/auth/csrf",
                                 "/api/v1/auth/login",
+                                "/api/v1/auth/password-reset/request",
+                                "/api/v1/auth/password-reset/complete",
                                 "/api/v1/guardian-auth/login",
                                 "/api/v1/guardian-auth/password-reset/request",
                                 "/api/v1/guardian-device-enrollments/complete",
