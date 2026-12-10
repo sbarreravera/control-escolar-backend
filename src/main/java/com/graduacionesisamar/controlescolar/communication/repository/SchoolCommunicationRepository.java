@@ -15,6 +15,10 @@ public interface SchoolCommunicationRepository
             Long schoolId
     );
 
+    List<SchoolCommunication> findTop100BySchool_IdAndCreatedBy_IdOrderByCreatedAtDesc(
+            Long schoolId, Long createdById
+    );
+
     Optional<SchoolCommunication> findByIdAndSchool_Id(
             Long id,
             Long schoolId
