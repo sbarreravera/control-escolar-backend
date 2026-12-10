@@ -9,6 +9,7 @@ import com.graduacionesisamar.controlescolar.school.repository.SchoolRepository;
 import com.graduacionesisamar.controlescolar.schooluser.dto.CreateSchoolUserRequest;
 import com.graduacionesisamar.controlescolar.schooluser.dto.RestoreSchoolUserRequest;
 import com.graduacionesisamar.controlescolar.schooluser.dto.SchoolUserResponse;
+import com.graduacionesisamar.controlescolar.schooluser.event.SchoolUserCreatedEvent;
 import com.graduacionesisamar.controlescolar.security.module.SchoolModuleCatalogService;
 import com.graduacionesisamar.controlescolar.security.service.SchoolAccessService;
 import org.junit.jupiter.api.BeforeEach;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -32,6 +34,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -55,6 +58,9 @@ class SchoolUserServiceTest {
     @Mock
     private AppUserSessionService appUserSessionService;
 
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
     private SchoolUserService service;
     private School school;
 
@@ -66,7 +72,8 @@ class SchoolUserServiceTest {
                 schoolAccessService,
                 moduleCatalogService,
                 passwordEncoder,
-                appUserSessionService
+                appUserSessionService,
+                eventPublisher
         );
 
         school = new School();
@@ -118,6 +125,10 @@ class SchoolUserServiceTest {
         assertFalse(response.restorable());
         assertNull(response.archivedAt());
 
+        verify(eventPublisher).publishEvent(new SchoolUserCreatedEvent(
+                20L, "prefecto@escuela.mx", "Prefecto Uno",
+                "Escuela de prueba", "Temporal#123"
+        ));
         verify(schoolAccessService).requireAccessToSchool(1L);
     }
 
@@ -148,6 +159,7 @@ class SchoolUserServiceTest {
                 HttpStatus.BAD_REQUEST,
                 exception.getStatusCode()
         );
+        verifyNoInteractions(eventPublisher);
     }
 
     @Test
