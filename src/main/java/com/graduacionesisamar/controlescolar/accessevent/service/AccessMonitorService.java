@@ -152,6 +152,60 @@ public class AccessMonitorService {
         );
     }
 
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public byte[] exportExcel(Long schoolId, LocalDate date, String search, Long academicCycleId,
+                              Long schoolGroupId, AccessEventType eventType) {
+        // Same authorized query and stable order as the monitor, within one database snapshot.
+        var first = findPage(schoolId,date,0,100,search,academicCycleId,schoolGroupId,eventType);
+        if (first.totalElements() > 20000) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.BAD_REQUEST,
+                    "Demasiados movimientos para una exportación. Aplica filtros adicionales.");
+        }
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook();
+             var output = new java.io.ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("Accesos");
+            String[] headers = {"Fecha", "Hora", "Alumno", "Matrícula", "Ciclo actual",
+                    "Grado", "Grupo", "Movimiento", "Captura", "Lector / dispositivo"};
+            int[] widths = {14,14,38,25,23,14,14,15,18,28};
+            var header = sheet.createRow(0);
+            var style = workbook.createCellStyle();
+            var font = workbook.createFont();
+            font.setBold(true);
+            style.setFont(font);
+            for (int i=0;i<headers.length;i++) {
+                var cell=header.createCell(i);
+                cell.setCellValue(headers[i]);
+                cell.setCellStyle(style);
+                sheet.setColumnWidth(i,widths[i]*256);
+            }
+            var time = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
+            int rowNumber=1;
+            for (int p=0;p<Math.max(1,first.totalPages());p++) {
+                var batch=p==0?first:findPage(schoolId,date,p,100,search,academicCycleId,schoolGroupId,eventType);
+                for (var event:batch.content()) {
+                    var local=event.occurredAt().atZoneSameInstant(SCHOOL_TIME_ZONE);
+                    String[] values={local.toLocalDate().toString(),time.format(local),event.studentName(),
+                            event.enrollmentNumber(),event.academicCycleName(),event.gradeName(),event.groupName(),
+                            event.eventType()==AccessEventType.ENTRY?"Entrada":"Salida",
+                            switch(event.captureMethod().name()) {
+                                case "QR_USB" -> "Lector USB"; case "QR_CAMERA" -> "Cámara"; default -> "Manual";
+                            },event.deviceName()};
+                    var row=sheet.createRow(rowNumber++);
+                    // Explicit string cells preserve matrícula and prevent formula execution.
+                    for(int i=0;i<values.length;i++) row.createCell(i).setCellValue(values[i]==null?"":values[i]);
+                }
+            }
+            sheet.createFreezePane(0,1);
+            sheet.setAutoFilter(new org.apache.poi.ss.util.CellRangeAddress(0,Math.max(0,rowNumber-1),0,headers.length-1));
+            workbook.write(output);
+            return output.toByteArray();
+        } catch (java.io.IOException e) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR,"No se pudo generar el Excel.");
+        }
+    }
+
     private static String escapeLike(String search) {
         return search.replace("\\", "\\\\")
                 .replace("%", "\\%")
