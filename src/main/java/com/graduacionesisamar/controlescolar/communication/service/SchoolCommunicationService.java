@@ -1,6 +1,7 @@
 package com.graduacionesisamar.controlescolar.communication.service;
 
 import com.graduacionesisamar.controlescolar.appuser.entity.AppUser;
+import com.graduacionesisamar.controlescolar.appuser.entity.AppUserRole;
 import com.graduacionesisamar.controlescolar.appuser.repository.AppUserRepository;
 import com.graduacionesisamar.controlescolar.communication.dto.*;
 import com.graduacionesisamar.controlescolar.communication.entity.*;
@@ -140,9 +141,12 @@ public class SchoolCommunicationService {
     @Transactional(readOnly = true)
     public List<CommunicationResponse> findHistory(Long schoolId) {
         schoolAccessService.requireAccessToSchool(schoolId);
-        return communicationRepository
-                .findTop100BySchool_IdOrderByCreatedAtDesc(schoolId)
-                .stream()
+        AppUser currentUser = schoolAccessService.getCurrentUser();
+        List<SchoolCommunication> history = currentUser.getRole() == AppUserRole.OPERATOR
+                ? communicationRepository.findTop100BySchool_IdAndCreatedBy_IdOrderByCreatedAtDesc(
+                        schoolId, currentUser.getId())
+                : communicationRepository.findTop100BySchool_IdOrderByCreatedAtDesc(schoolId);
+        return history.stream()
                 .map(this::toResponse)
                 .toList();
     }
@@ -428,6 +432,11 @@ public class SchoolCommunicationService {
         schoolAccessService.requireAccessToSchool(
                 communication.getSchool().getId()
         );
+        AppUser currentUser = schoolAccessService.getCurrentUser();
+        if (currentUser.getRole() == AppUserRole.OPERATOR
+                && !Objects.equals(currentUser.getId(), communication.getCreatedBy().getId())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tienes acceso a este aviso.");
+        }
         return communication;
     }
 
@@ -456,6 +465,7 @@ public class SchoolCommunicationService {
                 id,
                 communication.getSchool().getId(),
                 communication.getCreatedBy().getFullName(),
+                communication.getCreatedBy().getId(),
                 communication.getType(),
                 communication.getCategory(),
                 communication.getPriority(),
