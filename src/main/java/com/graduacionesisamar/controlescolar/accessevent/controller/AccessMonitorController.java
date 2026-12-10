@@ -44,6 +44,24 @@ public class AccessMonitorController {
         return accessMonitorService.findFilterOptions(schoolId);
     }
 
+    @GetMapping("/monitor/export")
+    public org.springframework.http.ResponseEntity<byte[]> export(
+            @RequestParam @Positive Long schoolId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam(required = false) @Size(max = 150) String search,
+            @RequestParam(required = false) @Positive Long academicCycleId,
+            @RequestParam(required = false) @Positive Long schoolGroupId,
+            @RequestParam(required = false) AccessEventType eventType
+    ) {
+        byte[] content = accessMonitorService.exportExcel(schoolId,date,search,academicCycleId,schoolGroupId,eventType);
+        return org.springframework.http.ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=accesos-" + date + ".xlsx")
+                .header("Cache-Control", "no-store")
+                .contentType(org.springframework.http.MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(content);
+    }
+
     @GetMapping("/monitor")
     public AccessMonitorPageResponse findPage(
             @RequestParam @Positive Long schoolId,
