@@ -11,10 +11,12 @@ import com.graduacionesisamar.controlescolar.schooluser.dto.RestoreSchoolUserReq
 import com.graduacionesisamar.controlescolar.schooluser.dto.SchoolModuleResponse;
 import com.graduacionesisamar.controlescolar.schooluser.dto.SchoolUserResponse;
 import com.graduacionesisamar.controlescolar.schooluser.dto.UpdateSchoolUserRequest;
+import com.graduacionesisamar.controlescolar.schooluser.event.SchoolUserCreatedEvent;
 import com.graduacionesisamar.controlescolar.security.module.SchoolModuleCatalogService;
 import com.graduacionesisamar.controlescolar.security.service.SchoolAccessService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -37,6 +39,7 @@ public class SchoolUserService {
     private final SchoolModuleCatalogService moduleCatalogService;
     private final PasswordEncoder passwordEncoder;
     private final AppUserSessionService appUserSessionService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     public List<SchoolModuleResponse> findAvailableModules() {
@@ -117,7 +120,12 @@ public class SchoolUserService {
         user.setActive(true);
         user.getModulePermissions().addAll(moduleKeys);
 
-        return toResponse(appUserRepository.save(user));
+        AppUser savedUser = appUserRepository.save(user);
+        eventPublisher.publishEvent(new SchoolUserCreatedEvent(
+                savedUser.getId(), normalizedEmail, savedUser.getFullName(),
+                school.getName(), request.password()
+        ));
+        return toResponse(savedUser);
     }
 
     @Transactional
